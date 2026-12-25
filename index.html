@@ -331,7 +331,14 @@ a { color: var(--accent-dark); }
   transition: border-color .13s, background .13s;
   -webkit-tap-highlight-color: transparent;
 }
-.option:hover { border-color: var(--accent); background: var(--accent-soft); }
+.option:not(:disabled):hover { border-color: var(--accent); background: var(--accent-soft); }
+.option:disabled { cursor: default; }
+.option.correct { border-color: var(--correct); background: var(--correct-soft); color: #355c44; }
+.option.correct .opt-key { background: var(--correct); border-color: var(--correct); color: #fff; }
+.option.picked-wrong { border-color: var(--wrong); background: var(--wrong-soft); color: #8c4a40; }
+.option.picked-wrong .opt-key { background: var(--wrong); border-color: var(--wrong); color: #fff; }
+.option.selected.correct { border-color: var(--correct); background: var(--correct-soft); }
+.option.selected.picked-wrong { border-color: var(--wrong); background: var(--wrong-soft); }
 .option .opt-key {
   flex: none;
   width: 25px; height: 25px;
@@ -381,12 +388,49 @@ a { color: var(--accent-dark); }
 }
 .pal-btn:hover { border-color: var(--accent); }
 .pal-btn.answered { background: var(--accent-soft); border-color: #b9d0c9; color: var(--accent-dark); font-weight: 600; }
+.pal-btn.right { background: var(--correct-soft); border-color: #b7d3bf; color: var(--correct); font-weight: 600; }
+.pal-btn.wrong { background: var(--wrong-soft); border-color: #e0bbb3; color: var(--wrong); font-weight: 600; }
 .pal-btn.current { outline: 2px solid var(--accent); outline-offset: 1px; }
 .palette-legend { display: flex; gap: 12px; margin-top: 12px; font-size: 11.5px; color: var(--muted); flex-wrap: wrap; }
 .palette-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; background: var(--surface-2); border: 1px solid var(--line); }
 .palette-legend i.ans { background: var(--accent-soft); border-color: #b9d0c9; }
+.palette-legend i.right { background: var(--correct-soft); border-color: #b7d3bf; }
+.palette-legend i.wrong { background: var(--wrong-soft); border-color: #e0bbb3; }
 .palette-toggle { display: none; }
 .palette-mask { display: none; }
+
+/* ---------- Practice mode ---------- */
+.practice-hint {
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+  border: 1px solid #d6e4df;
+  border-radius: 9px;
+  padding: 7px 11px;
+  margin: -4px 0 13px;
+}
+.practice-check { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-top: 14px; }
+.practice-tip { font-size: 12.5px; color: var(--muted); }
+.practice-result {
+  margin-top: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 13px 14px;
+  font-size: 13.5px;
+  line-height: 1.75;
+}
+.practice-result.correct { background: var(--correct-soft); border-color: #cfe1d5; }
+.practice-result.wrong { background: var(--wrong-soft); border-color: #f0dcd5; }
+.pr-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 8px; }
+.pr-badge { font-weight: 700; font-size: 14.5px; border-radius: 999px; padding: 1px 10px; background: var(--surface); }
+.practice-result.correct .pr-badge { color: var(--correct); }
+.practice-result.wrong .pr-badge { color: var(--wrong); }
+.pr-answer { color: var(--ink-2); }
+.pr-answer b { font-weight: 600; color: var(--ink); }
+.pr-answer .ok-text { color: var(--correct); }
+.pr-why { margin: 0 0 8px; color: #7e4a41; }
+.pr-block { margin-top: 6px; color: var(--ink-2); }
+.pr-block b { color: var(--accent-dark); }
+.practice-result .practice-actions { margin-top: 10px; }
 
 /* ---------- Result ---------- */
 .result-summary {
@@ -1294,6 +1338,7 @@ window.OPS_QUIZ = {"papers":{"op37220":{"sections":{"0":{"type":"single","questi
   var TYPE_NAME = { single: '单项选择题', multi: '多项选择题', judge: '判断题' };
   var TYPE_SHORT = { single: '单选', multi: '多选', judge: '判断' };
   var WK = 'dz_wrong_v1';
+  var PK = 'dz_practice_v1';
   var OPS_KEY = 'dz_ops_v1';
 
   /* ---------- 工具 ---------- */
@@ -1356,6 +1401,27 @@ window.OPS_QUIZ = {"papers":{"op37220":{"sections":{"0":{"type":"single","questi
     return user === q.answer;
   }
   function optionKeys(q) { return Object.keys(q.options || {}).sort(); }
+  function practicePref() {
+    try { return localStorage.getItem(PK) === '1'; } catch (e) { return false; }
+  }
+  function savePractice(on) {
+    try { localStorage.setItem(PK, on ? '1' : '0'); } catch (e) { /* 存储不可用时忽略 */ }
+  }
+  function wrongReason(q, user) {
+    if (!user) return '本题未作答，正确答案是「' + fmtAns(q, q.answer) + '」。';
+    if (q.type === 'judge') {
+      return '你判断为「' + fmtAns(q, user) + '」，但本题说法' + (q.answer === 'A' ? '是正确' : '是错误的') + '，正确答案应为「' + fmtAns(q, q.answer) + '」。';
+    }
+    if (q.type === 'multi') {
+      var missed = q.answer.split('').filter(function (k) { return user.indexOf(k) < 0; });
+      var extra = user.split('').filter(function (k) { return q.answer.indexOf(k) < 0; });
+      var parts = [];
+      if (missed.length) parts.push('漏选了 ' + missed.map(function (k) { return k + '「' + q.options[k] + '」'; }).join('、'));
+      if (extra.length) parts.push('多选了 ' + extra.map(function (k) { return k + '「' + q.options[k] + '」'; }).join('、'));
+      return parts.join('；') + '。多选题须全部选对才得分，正确答案是「' + fmtAns(q, q.answer) + '」。';
+    }
+    return '你选择了「' + fmtAns(q, user) + '」，但正确答案是「' + fmtAns(q, q.answer) + '」。本题考的是「' + (q.rule || catName(q.cat)) + '」，请对照考点与解析理解。';
+  }
 
   /* ---------- 错题本 ---------- */
   function getWrong() {
@@ -1376,6 +1442,23 @@ window.OPS_QUIZ = {"papers":{"op37220":{"sections":{"0":{"type":"single","questi
   }
   function removeWrong(id) {
     setWrong(getWrong().filter(function (e) { return e.id !== id; }));
+  }
+  function recordWrongOutcome(q, user, correct, mode, map) {
+    var id = q.id;
+    if (!correct) {
+      var e = map.get(id) || { id: id, count: 0, addedAt: Date.now() };
+      e.count = (e.count || 0) + 1;
+      e.wrongAns = user || '';
+      e.lastAns = user || '';
+      e.lastAt = Date.now();
+      map.set(id, e);
+      return false;
+    }
+    if (mode === 'wrong' && map.has(id)) {
+      map.delete(id);
+      return true;
+    }
+    return false;
   }
 
   /* ---------- 状态 ---------- */
@@ -1424,7 +1507,11 @@ window.OPS_QUIZ = {"papers":{"op37220":{"sections":{"0":{"type":"single","questi
   /* ---------- 导航 ---------- */
   function go(view) {
     if (state.view === 'quiz' && state.quiz && state.quiz.answers.some(function (a) { return a; })) {
-      confirmModal('退出本次练习？', '<p>当前作答还未交卷，退出后本次作答不会保存。</p>', '退出', function () {
+      var checkedAny = state.quiz.checked && state.quiz.checked.some(Boolean);
+      var tip = checkedAny
+        ? '<p>已检查过的错题仍保留在错题本中；本次作答进度不会保存。</p>'
+        : '<p>当前作答还未交卷，退出后本次作答不会保存。</p>';
+      confirmModal('退出本次练习？', tip, '退出', function () {
         stopTimer(); state.quiz = null; state.view = view; render();
       });
       return;
@@ -1539,6 +1626,10 @@ window.OPS_QUIZ = {"papers":{"op37220":{"sections":{"0":{"type":"single","questi
     state.quiz = {
       mode: opts.mode, title: opts.title, subtitle: opts.subtitle || '',
       questions: opts.questions, answers: new Array(opts.questions.length).fill(''),
+      checked: new Array(opts.questions.length).fill(false),
+      recorded: new Array(opts.questions.length).fill(false),
+      practice: practicePref(),
+      mastered: 0,
       idx: 0, startAt: Date.now()
     };
     state.view = 'quiz';
@@ -1605,11 +1696,27 @@ window.OPS_QUIZ = {"papers":{"op37220":{"sections":{"0":{"type":"single","questi
   }
 
   /* ---------- 做题页 ---------- */
+  function renderPracticeFeedback(q, ans) {
+    var correct = isCorrect(q, ans);
+    var html = '<div class="practice-result ' + (correct ? 'correct' : 'wrong') + '" id="practiceResult" role="status">' +
+      '<div class="pr-head"><span class="pr-badge">' + (correct ? '回答正确' : '回答错误') + '</span>' +
+      '<span class="pr-answer">你的答案：<b>' + esc(fmtAns(q, ans)) + '</b></span>' +
+      (correct ? '' : '<span class="pr-answer">正确答案：<b class="ok-text">' + esc(fmtAns(q, q.answer)) + '</b></span>') +
+      '</div>';
+    if (!correct) html += '<p class="pr-why"><strong>为什么错：</strong>' + esc(wrongReason(q, ans)) + '</p>';
+    html += '<div class="pr-block"><b>考点：</b>' + esc(q.rule || catName(q.cat)) + '</div>' +
+      '<div class="pr-block"><b>解析：</b>' + esc(q.explain || '请结合教材与正确答案理解本题考点。') + '</div>' +
+      '<div class="practice-actions"><button type="button" class="btn small" id="retryPractice">再答一次</button></div>' +
+      '</div>';
+    return html;
+  }
   function renderQuiz() {
     var qz = state.quiz;
     if (!qz || !qz.questions.length) { state.view = 'home'; renderHome(); return; }
     var i = qz.idx, q = qz.questions[i], ans = qz.answers[i] || '';
-    var answered = qz.answers.filter(function (a) { return a; }).length;
+    var practice = !!qz.practice;
+    var checked = !!(qz.checked && qz.checked[i]);
+    var doneCount = practice ? qz.checked.filter(Boolean).length : qz.answers.filter(function (a) { return a; }).length;
     var keys = optionKeys(q);
     var groups = [
       { type: 'single', label: '一、单项选择题' },
@@ -1622,17 +1729,21 @@ window.OPS_QUIZ = {"papers":{"op37220":{"sections":{"0":{"type":"single","questi
       if (!idxs.length) return '';
       return '<div class="palette-group"><h4>' + g.label + '（' + idxs.length + '）</h4><div class="palette-grid">' +
         idxs.map(function (k) {
-          return '<button type="button" class="pal-btn' + (qz.answers[k] ? ' answered' : '') + (k === i ? ' current' : '') + '" data-idx="' + k + '">' + (k + 1) + '</button>';
+          var cls = '';
+          if (qz.checked && qz.checked[k]) cls = isCorrect(qz.questions[k], qz.answers[k] || '') ? ' right' : ' wrong';
+          else if (qz.answers[k]) cls = ' answered';
+          return '<button type="button" class="pal-btn' + cls + (k === i ? ' current' : '') + '" data-idx="' + k + '">' + (k + 1) + '</button>';
         }).join('') + '</div></div>';
     }).join('');
 
     var html = '<div class="quiz-head"><div class="quiz-head-inner">' +
       '<button type="button" class="btn small" id="quizBack">退出</button>' +
       '<div class="quiz-title">' + esc(qz.title) + '<small>' + esc(qz.subtitle || '') + '</small></div>' +
-      '<span class="quiz-pill">已答 <b id="answeredCount">' + answered + '</b> / ' + qz.questions.length + '</span>' +
+      '<span class="quiz-pill">' + (practice ? '已练' : '已答') + ' <b id="answeredCount">' + doneCount + '</b> / ' + qz.questions.length + '</span>' +
       '<span class="quiz-pill">用时 <b id="timer">' + fmtElapsed(Date.now() - qz.startAt) + '</b></span>' +
+      '<button type="button" class="btn small practice-toggle' + (practice ? ' primary' : '') + '" id="practiceToggle" aria-pressed="' + practice + '" title="打开后选择答案即可判分并查看解析">练习模式：' + (practice ? '开' : '关') + '</button>' +
       '<button type="button" class="btn small palette-toggle" id="paletteToggle">答题卡</button>' +
-      '<button type="button" class="btn small primary" id="submitTop">交卷</button>' +
+      '<button type="button" class="btn small primary" id="submitTop">' + (practice ? '完成练习' : '交卷') + '</button>' +
       '</div></div>';
 
     html += '<div class="quiz-layout"><div>' +
@@ -1641,25 +1752,39 @@ window.OPS_QUIZ = {"papers":{"op37220":{"sections":{"0":{"type":"single","questi
       '<span class="tag accent">' + TYPE_NAME[q.type] + '</span>' +
       '<span class="tag">' + esc(catName(q.cat)) + '</span>' +
       '<span class="tag gold">' + esc(q.year) + '</span></div>' +
+      (practice ? '<p class="q-hint practice-hint">' + (q.type === 'multi' ? '练习模式：选出全部正确选项后点击「检查答案」，立即判分并显示解析与考点。' : '练习模式：点击选项后立即判分，并显示解析与考点。') + '</p>' : '') +
       (q.type === 'multi' ? '<p class="q-hint">多项选择题：少选、错选均不得分，请选出全部正确选项。</p>' : '') +
       (q.type === 'judge' ? '<p class="q-hint">判断题：请判断下列说法是否正确。</p>' : '') +
       '<div class="q-stem">' + esc(q.stem) + '</div>' +
       '<div class="options">' + keys.map(function (k) {
         var sel = ans.indexOf(k) >= 0;
-        return '<button type="button" class="option' + (q.type === 'multi' ? ' multi' : '') + (sel ? ' selected' : '') + '" data-key="' + k + '">' +
+        var cls = 'option' + (q.type === 'multi' ? ' multi' : '');
+        if (sel) cls += ' selected';
+        if (checked) {
+          var isAns = q.answer.indexOf(k) >= 0;
+          if (isAns) cls += ' correct';
+          if (sel && !isAns) cls += ' picked-wrong';
+        }
+        return '<button type="button" class="' + cls + '" data-key="' + k + '"' + (checked ? ' disabled' : '') + '>' +
           '<span class="opt-key">' + k + '</span><span class="opt-text">' + esc(q.options[k]) + '</span></button>';
       }).join('') + '</div>' +
+      (practice && !checked && q.type === 'multi'
+        ? '<div class="practice-check"><button type="button" class="btn primary" id="checkPractice"' + (ans ? '' : ' disabled') + '>检查答案</button><span class="practice-tip">选好后点这里判分</span></div>'
+        : '') +
+      (checked ? renderPracticeFeedback(q, ans) : '') +
       '<div class="q-foot">' +
       '<button type="button" class="btn" id="prevBtn"' + (i === 0 ? ' disabled' : '') + '>上一题</button>' +
       '<span class="spacer"></span>' +
       (i === qz.questions.length - 1
-        ? '<button type="button" class="btn primary" id="submitBottom">交卷并查看结果</button>'
+        ? '<button type="button" class="btn primary" id="submitBottom">' + (practice ? '完成练习并查看结果' : '交卷并查看结果') + '</button>'
         : '<button type="button" class="btn primary" id="nextBtn">下一题</button>') +
       '</div></div></div>';
 
     html += '<aside class="palette" id="palette"><div class="palette-head"><strong>答题卡</strong><button type="button" class="palette-close" id="paletteClose" aria-label="关闭">×</button></div>' +
       paletteHtml +
-      '<div class="palette-legend"><span><i></i>未答</span><span><i class="ans"></i>已答</span></div></aside></div>';
+      '<div class="palette-legend"><span><i></i>未答</span><span><i class="ans"></i>已答</span>' +
+      (practice ? '<span><i class="right"></i>答对</span><span><i class="wrong"></i>答错</span>' : '') +
+      '</div></aside></div>';
     html += '<div class="palette-mask" id="paletteMask"></div>';
 
     document.getElementById('main').innerHTML = html;
@@ -1673,6 +1798,9 @@ window.OPS_QUIZ = {"papers":{"op37220":{"sections":{"0":{"type":"single","questi
     bind('submitTop', askSubmit); bind('submitBottom', askSubmit);
     bind('quizBack', function () { go('home'); });
     bind('paletteToggle', openPalette); bind('paletteClose', closePalette); bind('paletteMask', closePalette);
+    bind('practiceToggle', function () { qz.practice = !qz.practice; savePractice(qz.practice); renderQuiz(); });
+    bind('checkPractice', checkCurrent);
+    bind('retryPractice', retryCurrent);
     document.querySelectorAll('.pal-btn').forEach(function (btn) {
       btn.addEventListener('click', function () { gotoQuestion(Number(btn.getAttribute('data-idx'))); });
     });
@@ -1680,6 +1808,7 @@ window.OPS_QUIZ = {"papers":{"op37220":{"sections":{"0":{"type":"single","questi
   function selectOption(key) {
     var qz = state.quiz; if (!qz) return;
     var i = qz.idx, q = qz.questions[i];
+    if (qz.checked && qz.checked[i]) return;
     if (q.type === 'multi') {
       var arr = (qz.answers[i] || '').split('');
       var pos = arr.indexOf(key);
@@ -1688,21 +1817,41 @@ window.OPS_QUIZ = {"papers":{"op37220":{"sections":{"0":{"type":"single","questi
     } else {
       qz.answers[i] = key;
     }
+    if (qz.practice && q.type !== 'multi') { checkCurrent(); return; }
     var cur = qz.answers[i];
     document.querySelectorAll('.option').forEach(function (btn) {
       var k = btn.getAttribute('data-key');
-      var was = btn.classList.contains('selected');
       var now = cur.indexOf(k) >= 0;
       btn.classList.toggle('selected', now);
-      if (!was && now && q.type !== 'multi') {
-        /* 单选/判断选中后不自动跳题，留给用户确认 */
-      }
     });
-    var ansCount = qz.answers.filter(function (a) { return a; }).length;
+    var ansCount = qz.practice ? qz.checked.filter(Boolean).length : qz.answers.filter(function (a) { return a; }).length;
     var ac = document.getElementById('answeredCount'); if (ac) ac.textContent = ansCount;
+    var cp = document.getElementById('checkPractice'); if (cp) cp.disabled = !cur;
     document.querySelectorAll('.pal-btn').forEach(function (btn) {
       if (Number(btn.getAttribute('data-idx')) === i) btn.classList.toggle('answered', !!cur);
     });
+  }
+  function checkCurrent() {
+    var qz = state.quiz; if (!qz) return;
+    var i = qz.idx, q = qz.questions[i], user = qz.answers[i] || '';
+    if (!user || (qz.checked && qz.checked[i])) return;
+    if (!qz.checked) qz.checked = new Array(qz.questions.length).fill(false);
+    if (!qz.recorded) qz.recorded = new Array(qz.questions.length).fill(false);
+    var correct = isCorrect(q, user);
+    var map = new Map(getWrong().map(function (e) { return [e.id, e]; }));
+    if (recordWrongOutcome(q, user, correct, qz.mode, map)) qz.mastered = (qz.mastered || 0) + 1;
+    setWrong(Array.from(map.values()));
+    qz.checked[i] = true;
+    qz.recorded[i] = true;
+    renderQuiz();
+  }
+  function retryCurrent() {
+    var qz = state.quiz; if (!qz) return;
+    var i = qz.idx;
+    qz.answers[i] = '';
+    qz.checked[i] = false;
+    qz.recorded[i] = false;
+    renderQuiz();
   }
   function gotoQuestion(idx) {
     var qz = state.quiz; if (!qz) return;
@@ -1713,9 +1862,15 @@ window.OPS_QUIZ = {"papers":{"op37220":{"sections":{"0":{"type":"single","questi
   function closePalette() { var p = document.getElementById('palette'), m = document.getElementById('paletteMask'); if (p) p.classList.remove('open'); if (m) m.classList.remove('show'); }
   function askSubmit() {
     var qz = state.quiz; if (!qz) return;
-    var un = qz.answers.filter(function (a) { return !a; }).length;
+    var practice = !!qz.practice;
+    var un = practice
+      ? qz.questions.filter(function (q, k) { return !(qz.checked && qz.checked[k]); }).length
+      : qz.answers.filter(function (a) { return !a; }).length;
     if (un > 0) {
-      confirmModal('确认交卷？', '<p>还有 <b>' + un + '</b> 题未作答，未作答的题目将按错误处理并记入错题本。</p>', '确认交卷', finishQuiz);
+      var body = practice
+        ? '<p>还有 <b>' + un + '</b> 题尚未检查答案。完成后将按当前作答判分，未作答的题目按错误处理并记入错题本。</p>'
+        : '<p>还有 <b>' + un + '</b> 题未作答，未作答的题目将按错误处理并记入错题本。</p>';
+      confirmModal(practice ? '确认完成练习？' : '确认交卷？', body, practice ? '完成练习' : '确认交卷', finishQuiz);
     } else finishQuiz();
   }
   function finishQuiz() {
@@ -1733,19 +1888,10 @@ window.OPS_QUIZ = {"papers":{"op37220":{"sections":{"0":{"type":"single","questi
 
     var entries = getWrong();
     var map = new Map(entries.map(function (e) { return [e.id, e]; }));
-    var mastered = 0;
-    results.forEach(function (r) {
-      var id = r.q.id;
-      if (!r.correct) {
-        var e = map.get(id) || { id: id, count: 0, addedAt: Date.now() };
-        e.count = (e.count || 0) + 1;
-        e.wrongAns = r.user || '';
-        e.lastAns = r.user || '';
-        e.lastAt = Date.now();
-        map.set(id, e);
-      } else if (qz.mode === 'wrong' && map.has(id)) {
-        map.delete(id); mastered++;
-      }
+    var mastered = qz.mastered || 0;
+    results.forEach(function (r, idx) {
+      if (qz.recorded && qz.recorded[idx]) return;
+      if (recordWrongOutcome(r.q, r.user, r.correct, qz.mode, map)) mastered++;
     });
     setWrong(Array.from(map.values()));
 
